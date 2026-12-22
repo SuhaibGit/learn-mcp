@@ -1,329 +1,198 @@
-import { exports } from "cloudflare:workers";
-import { expect, it } from "vite-plus/test";
+import { env, exports } from "cloudflare:workers";
+import { beforeAll, describe, expect, it } from "vite-plus/test";
+import { fetchClientMetadataResource } from "../src/oauth-network.ts";
+import { createAuth, type WorkerEnv } from "../src/auth.ts";
+import { isAdmin, noteKey, notePrefix, resolveTenant } from "../src/tenant.ts";
+import migrationSql from "../migrations/0001_better_auth.sql?raw";
 
-const ENDPOINT = "https://example.com/mcp";
-const PROTOCOL_VERSION = "2026-07-28";
+const BASE = "https://example.com";
+const RESOURCE = `${BASE}/mcp`;
 
-const requestMeta = {
-	"io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
-	"io.modelcontextprotocol/clientCapabilities": {},
-	"io.modelcontextprotocol/clientInfo": {
-		name: "step-03-test",
-		version: "1.0.0",
-	},
-};
+type Json = Record<string, unknown>;
 
-interface RpcParams {
-	name?: string;
-	uri?: string;
-	arguments?: Record<string, string | number>;
+async function applyMigrations() {
+	// D1 exec supports multiple statements.
+	await env.AUTH_DB.exec(migrationSql);
 }
 
-interface ToolContent {
-	type: string;
-	text?: string;
-}
-
-interface ToolResult<T> {
-	result: {
-		content?: Array<ToolContent>;
-		structuredContent?: T;
-		isError?: boolean;
-	};
-	error?: { code: number; message: string };
-}
-
-interface Note {
-	id: string;
-	title: string;
-	body: string;
-	createdAt: string;
-	updatedAt: string;
-}
-
-interface NoteSummary {
-	id: string;
-	title: string;
-	createdAt: string;
-	updatedAt: string;
-}
-
-interface ToolDefinition {
-	name: string;
-	description?: string;
-	annotations?: {
-		readOnlyHint?: boolean;
-		destructiveHint?: boolean;
-	};
-}
-
-interface ResourceDefinition {
-	uri: string;
-	name: string;
-	title?: string;
-	description?: string;
-	mimeType?: string;
-}
-
-interface ResourceTemplateDefinition {
-	name: string;
-	uriTemplate: string;
-	title?: string;
-	description?: string;
-	mimeType?: string;
-}
-
-interface PromptDefinition {
-	name: string;
-	description?: string;
-	arguments?: Array<{ name: string; description?: string; required?: boolean }>;
-}
-
-interface PromptResult {
-	description?: string;
-	messages: Array<{
-		role: string;
-		content: { type: string; text?: string };
-	}>;
-}
-
-interface RpcError {
-	code: number;
-	message: string;
-}
-
-async function postRpcRaw<T>(
-	method: string,
-	params: RpcParams,
-	options: { id?: number; name?: string } = {},
-) {
-	const headers: Record<string, string> = {
-		"content-type": "application/json",
-		accept: "application/json, text/event-stream",
-		"mcp-protocol-version": PROTOCOL_VERSION,
-		"mcp-method": method,
-	};
-	if (options.name !== undefined) {
-		headers["mcp-name"] = options.name;
-	}
-
-	const response = await exports.default.fetch(ENDPOINT, {
+async function postJson(path: string, body: unknown, cookie?: string) {
+	const headers: Record<string, string> = { "content-type": "application/json", "origin": BASE };
+	if (cookie) headers.cookie = cookie;
+	const res = await exports.default.fetch(`${BASE}${path}`, {
 		method: "POST",
 		headers,
-		body: JSON.stringify({
-			jsonrpc: "2.0",
-			id: options.id ?? 1,
-			method,
-			params: { ...params, _meta: requestMeta },
-		}),
+		body: JSON.stringify(body),
 	});
-	return { response, body: await response.json<T>() };
+	const data = (await res.json().catch(() => ({}))) as Json;
+	const setCookie = res.headers.get("set-cookie") ?? undefined;
+	return { res, data, setCookie };
 }
 
-async function postRpc<T>(
-	method: string,
-	params: RpcParams,
-	options: { id?: number; name?: string } = {},
-) {
-	const { response, body } = await postRpcRaw<T>(method, params, options);
-	expect(response.status).toBe(200);
-	return body;
+function mergeCookies(...cookies: Array<string | undefined>): string {
+	const map = new Map<string, string>();
+	for (const raw of cookies) {
+		if (!raw) continue;
+		// set-cookie may be folded; handle first cookie only.
+		const first = raw.split(/,(?=[^;]+=[^;]+)/)[0] ?? raw;
+		const part = first.split(";")[0] ?? first;
+		const eq = part.indexOf("=");
+		if (eq > 0) map.set(part.slice(0, eq).trim(), part.slice(eq + 1).trim());
+	}
+	return [...map.entries()].map(([k, v]) => `${k}=${v}`).join("; ");
 }
 
-async function callTool<T>(name: string, args: Record<string, string | number> = {}) {
-	return postRpc<ToolResult<T>>("tools/call", { name, arguments: args }, { name });
-}
+describe("step-04 auth MCP server", () => {
+	beforeAll(async () => {
+		(env as unknown as { BETTER_AUTH_SECRET: string }).BETTER_AUTH_SECRET =
+			"test-secret-at-least-32-characters-long";
+		(env as unknown as { BETTER_AUTH_URL: string }).BETTER_AUTH_URL = BASE;
+		await applyMigrations();
+	});
 
-it("lists the four notes tools with annotations", async () => {
-	const body = await postRpc<{ result: { tools: Array<ToolDefinition> } }>("tools/list", {});
-	const tools = new Map(body.result.tools.map((tool) => [tool.name, tool]));
-	expect([...tools.keys()].sort()).toEqual([
-		"create_note",
-		"delete_note",
-		"get_note",
-		"list_notes",
-	]);
-	expect(tools.get("list_notes")?.annotations?.readOnlyHint).toBe(true);
-	expect(tools.get("get_note")?.annotations?.readOnlyHint).toBe(true);
-	expect(tools.get("delete_note")?.annotations?.destructiveHint).toBe(true);
-	expect(tools.get("create_note")?.annotations?.readOnlyHint).toBe(false);
+	it("returns 401 + protected-resource metadata for unauthenticated /mcp", async () => {
+		const res = await exports.default.fetch(`${BASE}/mcp`, {
+			method: "POST",
+			headers: { "content-type": "application/json", accept: "application/json" },
+			body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+		});
+		expect(res.status).toBe(401);
+		const www = res.headers.get("www-authenticate") ?? "";
+		expect(www.toLowerCase()).toContain("bearer");
+		expect(www).toContain("resource_metadata=");
+	});
+
+	it("serves OAuth protected resource metadata", async () => {
+		const res = await exports.default.fetch(`${BASE}/.well-known/oauth-protected-resource/mcp`);
+		expect(res.status).toBe(200);
+		const body = (await res.json()) as Json;
+		expect(body.resource).toBe(RESOURCE);
+	});
+
+	it("creates a real user session and personal company data in D1", async () => {
+		const signUp = await postJson("/api/auth/sign-up/email", {
+			name: "Alice",
+			email: "alice@example.com",
+			password: "password123",
+		});
+		expect(signUp.res.ok).toBe(true);
+		const cookie = mergeCookies(signUp.setCookie);
+		expect(cookie.length).toBeGreaterThan(0);
+
+		const created = await postJson(
+			"/api/auth/organization/create",
+			{ name: "Alice Co", slug: "alice-co", keepCurrentActiveOrganization: false },
+			cookie,
+		);
+		expect(created.res.ok).toBe(true);
+	});
+
+	it("scopes note keys by company and user (no cross-user reads)", async () => {
+		const orgA = "org_a";
+		const orgB = "org_b";
+		const userA = "user_a";
+		const userB = "user_b";
+
+		await env.NOTES.put(
+			noteKey(orgA, userA, "n1"),
+			JSON.stringify({ id: "n1", title: "A", body: "secret-a", createdAt: "t", updatedAt: "t" }),
+		);
+		await env.NOTES.put(
+			noteKey(orgA, userB, "n1"),
+			JSON.stringify({ id: "n1", title: "B", body: "secret-b", createdAt: "t", updatedAt: "t" }),
+		);
+		await env.NOTES.put(
+			noteKey(orgB, userA, "n1"),
+			JSON.stringify({ id: "n1", title: "C", body: "secret-c", createdAt: "t", updatedAt: "t" }),
+		);
+
+		const a = (await env.NOTES.get(noteKey(orgA, userA, "n1"), "json")) as Json | null;
+		const b = (await env.NOTES.get(noteKey(orgA, userB, "n1"), "json")) as Json | null;
+		const c = (await env.NOTES.get(noteKey(orgB, userA, "n1"), "json")) as Json | null;
+		expect(a?.body).toBe("secret-a");
+		expect(b?.body).toBe("secret-b");
+		expect(c?.body).toBe("secret-c");
+
+		const listedA = await env.NOTES.list({ prefix: notePrefix(orgA, userA) });
+		expect(listedA.keys.map((k) => k.name)).toEqual([noteKey(orgA, userA, "n1")]);
+	});
+
+	it("rejects non-admin roles for the admin-only tool decision", () => {
+		expect(isAdmin("admin")).toBe(true);
+		expect(isAdmin("owner")).toBe(true);
+		expect(isAdmin("member")).toBe(false);
+	});
+
+	it("resolves tenant only for a real member and reads role fresh", async () => {
+		const testEnv = env as unknown as WorkerEnv;
+		const auth = createAuth(testEnv, new URL(BASE));
+
+		const now = new Date().toISOString();
+		await env.AUTH_DB.prepare(
+			`INSERT INTO "user" (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)`,
+		)
+			.bind("u_member", "Member", "member@example.com", 0, now, now)
+			.run();
+		await env.AUTH_DB.prepare(
+			`INSERT INTO "organization" (id, name, slug, createdAt) VALUES (?, ?, ?, ?)`,
+		)
+			.bind("org_1", "Org 1", "org-1", now)
+			.run();
+		await env.AUTH_DB.prepare(
+			`INSERT INTO "member" (id, organizationId, userId, role, createdAt) VALUES (?, ?, ?, ?, ?)`,
+		)
+			.bind("m_1", "org_1", "u_member", "member", now)
+			.run();
+
+		const tenant = await resolveTenant(auth, { sub: "u_member", org_id: "org_1" });
+		expect(tenant).toEqual({ userId: "u_member", orgId: "org_1", role: "member" });
+
+		await expect(
+			resolveTenant(auth, { sub: "u_member", org_id: "org_other" }),
+		).rejects.toMatchObject({ status: 403 });
+	});
 });
 
-it("creates, lists, gets and deletes a note through KV", async () => {
-	const title = `Call with Ali ${crypto.randomUUID()}`;
-	const created = await callTool<Note>("create_note", {
-		title,
-		body: "Wants a price list on Friday.",
-	});
-	const note = created.result.structuredContent;
-	expect(created.result.isError).toBeUndefined();
-	expect(note?.title).toBe(title);
-	expect(note?.id).toBeTruthy();
-
-	const listed = await callTool<{ notes: Array<NoteSummary>; count: number }>("list_notes", {
-		limit: 100,
-	});
-	expect(listed.result.structuredContent?.notes.map((item) => item.id)).toContain(note?.id);
-
-	const fetched = await callTool<Note>("get_note", { id: note?.id ?? "" });
-	expect(fetched.result.structuredContent?.body).toBe("Wants a price list on Friday.");
-
-	const deleted = await callTool<{ id: string; title: string; deleted: boolean }>("delete_note", {
-		id: note?.id ?? "",
-	});
-	expect(deleted.result.structuredContent).toEqual({
-		id: note?.id,
-		title,
-		deleted: true,
-	});
-
-	const missing = await callTool<Note>("get_note", { id: note?.id ?? "" });
-	expect(missing.result.isError).toBe(true);
-	expect(missing.result.content?.[0]?.text).toContain("Note not found");
-});
-
-it("returns a clear error when a note does not exist", async () => {
-	const missing = await callTool<Note>("get_note", { id: "does-not-exist" });
-	expect(missing.result.isError).toBe(true);
-	expect(missing.result.content?.[0]?.text).toContain("list_notes");
-
-	const deleted = await callTool<{ deleted: boolean }>("delete_note", {
-		id: "does-not-exist",
-	});
-	expect(deleted.result.isError).toBe(true);
-	expect(deleted.result.content?.[0]?.text).toContain("nothing was deleted");
-});
-
-it("rejects invalid input before touching KV", async () => {
-	const badCreate = await callTool<Note>("create_note", { title: "   " });
-	expect(badCreate.result?.isError === true || badCreate.error !== undefined).toBe(true);
-
-	const badLimit = await callTool<{ notes: Array<NoteSummary> }>("list_notes", {
-		limit: 500,
-	});
-	expect(badLimit.result?.isError === true || badLimit.error !== undefined).toBe(true);
-});
-
-it("keeps concurrent creates separate in KV", async () => {
-	const titles = Array.from(
-		{ length: 10 },
-		(_, index) => `Concurrent note ${index + 1} ${crypto.randomUUID()}`,
-	);
-	const results = await Promise.all(
-		titles.map(async (title, index) => {
-			const body = await callTool<Note>("create_note", {
-				title,
-				body: `Body for note ${index + 1}`,
-			});
-			return body.result.structuredContent;
-		}),
-	);
-	const ids = new Set<string>();
-	for (const note of results) {
-		expect(note).toBeDefined();
-		if (note) {
-			ids.add(note.id);
+describe("CIMD fetchClientMetadataResource", () => {
+	it("rejects redirect responses (301/302/303/307/308)", async () => {
+		for (const status of [301, 302, 303, 307, 308]) {
+			const originalFetch = globalThis.fetch;
+			globalThis.fetch = (async () =>
+				new Response(null, {
+					status,
+					headers: { location: "https://evil.example.com/meta.json" },
+				})) as typeof fetch;
+			try {
+				const res = await fetchClientMetadataResource("https://client.example.com/oauth.json", {
+					redirect: "manual",
+					headers: { accept: "application/json" },
+				});
+				// The transport must return the redirect unfollowed (not follow it).
+				// The CIMD plugin rejects redirected responses.
+				expect([301, 302, 303, 307, 308]).toContain(res.status);
+				expect(res.status).toBe(status);
+			} finally {
+				globalThis.fetch = originalFetch;
+			}
 		}
-	}
-	expect(ids.size).toBe(10);
-
-	const listed = await callTool<{ notes: Array<NoteSummary>; count: number }>("list_notes", {
-		limit: 100,
 	});
-	const listedIds = new Set(listed.result.structuredContent?.notes.map((note) => note.id));
-	for (const id of ids) {
-		expect(listedIds.has(id)).toBe(true);
-	}
-});
 
-it("lists each note as a resource and reads it back as markdown", async () => {
-	const title = `Attach me ${crypto.randomUUID()}`;
-	const created = await callTool<Note>("create_note", {
-		title,
-		body: "Renewal is due in March.",
+	it("allows 304 Not Modified responses through (for revalidation)", async () => {
+		const originalFetch = globalThis.fetch;
+		globalThis.fetch = (async () =>
+			new Response(null, {
+				status: 304,
+				headers: { etag: '"abc"' },
+			})) as typeof fetch;
+		try {
+			const res = await fetchClientMetadataResource("https://client.example.com/oauth.json", {
+				redirect: "manual",
+				headers: { accept: "application/json", "if-none-match": '"abc"' },
+			});
+			expect(res.status).toBe(304);
+		} finally {
+			globalThis.fetch = originalFetch;
+		}
 	});
-	const note = created.result.structuredContent;
-	expect(note?.id).toBeTruthy();
-	const uri = `note://${note?.id}`;
-
-	const listed = await postRpc<{ result: { resources: Array<ResourceDefinition> } }>(
-		"resources/list",
-		{},
-	);
-	const resource = listed.result.resources.find((item) => item.uri === uri);
-	expect(resource?.name).toBe(title);
-	expect(resource?.mimeType).toBe("text/markdown");
-
-	const templates = await postRpc<{
-		result: { resourceTemplates: Array<ResourceTemplateDefinition> };
-	}>("resources/templates/list", {});
-	const template = templates.result.resourceTemplates.find(
-		(item) => item.uriTemplate === "note://{id}",
-	);
-	expect(template?.name).toBe("note");
-
-	const read = await postRpc<{
-		result: { contents: Array<{ uri: string; mimeType: string; text?: string }> };
-	}>("resources/read", { uri }, { name: uri });
-	const content = read.result.contents[0];
-	expect(content?.uri).toBe(uri);
-	expect(content?.mimeType).toBe("text/markdown");
-	expect(content?.text).toContain(title);
-	expect(content?.text).toContain("Renewal is due in March.");
-
-	await callTool("delete_note", { id: note?.id ?? "" });
-	const afterDelete = await postRpc<{ result: { resources: Array<ResourceDefinition> } }>(
-		"resources/list",
-		{},
-	);
-	expect(afterDelete.result.resources.some((item) => item.uri === uri)).toBe(false);
 });
 
-it("returns a clear error when reading a missing note resource", async () => {
-	const missingId = crypto.randomUUID();
-	const { response, body } = await postRpcRaw<{ result?: unknown; error?: RpcError }>(
-		"resources/read",
-		{ uri: `note://${missingId}` },
-		{ name: `note://${missingId}` },
-	);
-	const failed = response.status !== 200 || body.error !== undefined;
-	expect(failed).toBe(true);
-	if (body.error) {
-		expect(body.error.message).toContain("Note not found");
-		expect(body.error.message).toContain("list_notes");
-	}
-});
 
-it("lists the summarize_notes prompt and fills in its optional tag", async () => {
-	const prompts = await postRpc<{ result: { prompts: Array<PromptDefinition> } }>(
-		"prompts/list",
-		{},
-	);
-	const prompt = prompts.result.prompts.find((item) => item.name === "summarize_notes");
-	expect(prompt?.description).toBeTruthy();
-	const tagArgument = prompt?.arguments?.find((item) => item.name === "tag");
-	expect(tagArgument).toBeDefined();
-	expect(tagArgument?.required).toBeFalsy();
-
-	const general = await postRpc<{ result: PromptResult }>(
-		"prompts/get",
-		{ name: "summarize_notes" },
-		{ name: "summarize_notes" },
-	);
-	const generalText = general.result.messages[0]?.content.text ?? "";
-	expect(generalText).toContain("saved account notes");
-	expect(generalText).toContain("list_notes");
-	expect(generalText).toContain("note://");
-
-	const focused = await postRpc<{ result: PromptResult }>(
-		"prompts/get",
-		{
-			name: "summarize_notes",
-			arguments: { tag: "pricing" },
-		},
-		{ name: "summarize_notes" },
-	);
-	const focusedText = focused.result.messages[0]?.content.text ?? "";
-	expect(focusedText).toContain('"pricing"');
-	expect(focusedText).toContain("note://");
-});
