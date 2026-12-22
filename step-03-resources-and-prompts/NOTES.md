@@ -49,9 +49,13 @@ Reviewing every feature in the server:
 
 Nothing needs to move right now. If anything, a future search feature ("find notes mentioning Karachi") should be a new tool, because the model picks the search word at the moment it searches; a `note://search/{word}` template would be the wrong primitive.
 
-## Practice
+## Client support
 
-Practice:
+In Claude web the connector loaded and `create_note` worked. I ran `summarize_notes` from + → Plugins → Summarize notes, typed `pricing` in the tag box and sent it, and Claude replied with a summary of the pricing notes. Claude web didn't show resources in the + menu or when I tried typing @, so I couldn't attach the note there.
+
+In ChatGPT it worked as a custom connector: it created a note called "ChatGPT test" and then listed my saved notes. I didn't see resources or prompts in the ChatGPT UI either.
+
+So I checked the resources with the MCP Inspector. The Resources tab showed both notes and the `note://{id}` template, and opening "Pricing follow-up" returned the note text as markdown. The prompts tab had `summarize_notes` with the optional tag argument. Screenshots: `claude.png`, `chatgpt.png` and `Inspector.png`.
 
 ## Reflection
 
