@@ -1,6 +1,6 @@
 # Lesson progress
 
-- Step 05: Relational Databases and Normal Forms with Neon — work complete, waiting for learner to commit, tag `step-05-done`, and push in GitHub Desktop
-- Finished: Neon branches; worker `learn-mcp-step-05` + own D1; `pg` + `db.ts` + migrate/seed scripts; migrations 0001–0004 (flat → 1NF → 2NF → 3NF) applied on `step-05`; tools `describe_schema`, `answer_business_question`, `compare_designs`; KV notes layer removed; tests 13/13 + typecheck pass; deployed with secrets; seeded company; tested in Claude and ChatGPT with `claude.png` and `chatgpt.png`; `NOTES.md` walkthrough, ER diagram, live URL and reflection filled; practice page shared
-- Next: Step 06 — Neon production (Hyperdrive, paginated and transactional tools, row-level security). Start a new session and say hello.
-- Review later: 1NF/2NF/3NF, copy on purpose (`order_items.unit_price`), fixed SQL behind tools, Neon connection secret
+- Step 06: Production Data Tools on Neon — built/tested; waiting for learner to finish NOTES (live URL + reflection), screenshots, commit/tag/push
+- Finished: worker `learn-mcp-step-06` deployed (`https://learn-mcp-step-06.m-suhaib1906.workers.dev/mcp`), Hyperdrive bound, migrations 0001–0006 applied on dev+step-06, RLS/forTenant/data-matrix+query-check done, 22/22 tests pass; learner seeded org `A6AkFlzjjXJHocv0ugTquEf4xKmRfjnz`
+- Next: learner commits/tags `step-06-done` and pushes in GitHub Desktop, then start a new session and say hello to begin Step 07 (multi-tenancy)
+- Review later: data matrix vs query check (which catches which bug), RLS fail-closed, transaction rollback
