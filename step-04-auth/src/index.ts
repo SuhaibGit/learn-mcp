@@ -210,7 +210,7 @@ function createServer(ctx: { authInfo?: { extra?: Record<string, unknown> } }): 
 				const summaries = notes.slice(0, limit).map(toSummary);
 				const text =
 					summaries.length === 0
-						? "No notes saved yet for this signed-in user. Use create_note to add one."
+						? "No notes found for this account yet. Use create_note to save your first reminder or follow-up."
 						: `Found ${summaries.length} note${summaries.length === 1 ? "" : "s"}:\n${summaries
 								.map((note) => `- ${note.id}: ${note.title} (${note.createdAt})`)
 								.join("\n")}`;
