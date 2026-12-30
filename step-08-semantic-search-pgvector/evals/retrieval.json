@@ -1,0 +1,78 @@
+{
+	"version": 1,
+	"description": "Fixed retrieval question set for step 8. Ten questions the sample policies answer (five per company) and two the sample policies do not answer. Each answerable question names the expected document and line; the off-topic questions expect abstain.",
+	"companies": [
+		{
+			"name": "standard",
+			"policySet": "standard",
+			"questions": [
+				{
+					"id": "standard-discount-approval",
+					"question": "Which discount level needs the sales manager's approval?",
+					"expected": { "document": "discounts", "line": 2 }
+				},
+				{
+					"id": "standard-return-window",
+					"question": "How long does a customer have to send back unused stock?",
+					"expected": { "document": "returns", "line": 1 }
+				},
+				{
+					"id": "standard-credit-hold",
+					"question": "What happens if an account is more than 15 days late paying?",
+					"expected": { "document": "credit-terms", "line": 3 }
+				},
+				{
+					"id": "standard-discount-combine",
+					"question": "Can we combine a discount with clearance pricing?",
+					"expected": { "document": "discounts", "line": 4 }
+				},
+				{
+					"id": "standard-refund-speed",
+					"question": "How quickly is a refund issued to the customer account?",
+					"expected": { "document": "returns", "line": 4 }
+				},
+				{
+					"id": "standard-off-topic",
+					"question": "Do you offer a warranty on refrigerated display cases?",
+					"expected": "abstain"
+				}
+			]
+		},
+		{
+			"name": "conservative",
+			"policySet": "conservative",
+			"questions": [
+				{
+					"id": "conservative-discount-limit",
+					"question": "What discount can a salesperson offer without approval?",
+					"expected": { "document": "discounts", "line": 1 }
+				},
+				{
+					"id": "conservative-damaged-returns",
+					"question": "How many days do customers have to return damaged goods?",
+					"expected": { "document": "returns", "line": 2 }
+				},
+				{
+					"id": "conservative-payment-terms",
+					"question": "What are the payment terms for a normal customer?",
+					"expected": { "document": "credit-terms", "line": 1 }
+				},
+				{
+					"id": "conservative-credit-hold",
+					"question": "When does an account get put on credit hold?",
+					"expected": { "document": "credit-terms", "line": 3 }
+				},
+				{
+					"id": "conservative-approval-limit",
+					"question": "Who has to approve orders over 2500 dollars on credit?",
+					"expected": { "document": "credit-terms", "line": 2 }
+				},
+				{
+					"id": "conservative-off-topic",
+					"question": "What is the company policy on remote work for warehouse staff?",
+					"expected": "abstain"
+				}
+			]
+		}
+	]
+}

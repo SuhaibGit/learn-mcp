@@ -1,6 +1,6 @@
-# Lesson progress
+﻿# Lesson progress
 
-- Step 07: Multi-Tenant MCP Servers and Databases — in progress (code scaffolded, resources wired)
-- Finished: step-07 copied from step-06; TENANCY.md written; tenant context resolves {orgId,userId,role,tier} per request with DB membership/role re-check; tenant router (shared Hyperdrive + dedicated Hyperdrive); settings/member tools added; KV namespace + D1 + both Hyperdrives configured; migrations 0001-0008 applied to shared and dedicated Neon DBs; 14 tenant/isolation unit tests pass
-- Next: run full cross-tenant DB tests, deploy (`npm run deploy`), test in Claude + ChatGPT as two companies, add screenshots + NOTES reflection + live URL, then commit/tag `step-07-done` in GitHub Desktop
-- Review later: why token alone is not enough (removed member), tenant router keeps tools tier-agnostic, KV cache invalidation on settings update
+- Step 08: Search by Meaning with pgvector — Prompts 1–7 done; Prompt 8 in progress: EXPLAIN showed seq scan, migration 0011 HNSW indexes applied to shared + enterprise, cost estimated, Worker deployed (https://learn-mcp-step-08.m-suhaib1906.workers.dev), 51 tests pass
+- Waiting on: learner sets BETTER_AUTH_SECRET on deployed Worker (own terminal), then create two company accounts, seed + embed data for them, test in Claude/ChatGPT, screenshots, NOTES.md, defence video, tag step-08-done
+- Last finished: Step 07 (tagged step-07-done, pushed)
+- Review later: why passages and questions must use the same embedding model; threshold and abstain; RLS for shared and dedicated tier; backport baseline fixes to step-07 later

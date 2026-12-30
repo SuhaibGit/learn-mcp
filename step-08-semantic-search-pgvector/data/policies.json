@@ -1,0 +1,72 @@
+{
+	"standard": {
+		"label": "Standard policy set",
+		"documents": [
+			{
+				"id": "discounts",
+				"title": "Discount policy",
+				"rules": [
+					"Sales representatives may offer up to 10% off list price without approval.",
+					"Discounts from 10% to 20% need approval from the sales manager.",
+					"Discounts above 20% need approval from the company owner.",
+					"Discounts cannot be combined with clearance pricing or promotional bundles."
+				]
+			},
+			{
+				"id": "returns",
+				"title": "Return policy",
+				"rules": [
+					"Customers may return unused stock within 30 days of delivery with a receipt.",
+					"Damaged or defective goods may be returned within 90 days for replacement or credit.",
+					"Special-order and custom items cannot be returned unless they arrive damaged.",
+					"Refunds are issued as credit to the customer account within 5 business days."
+				]
+			},
+			{
+				"id": "credit-terms",
+				"title": "Credit terms policy",
+				"rules": [
+					"Standard payment terms are net 30 days from the invoice date.",
+					"Orders above 5000 dollars need manager approval before shipment on credit.",
+					"Accounts more than 15 days past due are placed on credit hold.",
+					"New customers pay cash on delivery until they complete three prepaid orders."
+				]
+			}
+		]
+	},
+	"conservative": {
+		"label": "Conservative policy set",
+		"documents": [
+			{
+				"id": "discounts",
+				"title": "Discount policy",
+				"rules": [
+					"Sales representatives may offer up to 5% off list price without approval.",
+					"Discounts from 5% to 10% need approval from the sales manager.",
+					"Discounts above 10% need approval from the company owner.",
+					"Discounts cannot be combined with clearance pricing or promotional bundles."
+				]
+			},
+			{
+				"id": "returns",
+				"title": "Return policy",
+				"rules": [
+					"Customers may return unused stock within 14 days of delivery with a receipt.",
+					"Damaged or defective goods may be returned within 60 days for replacement or credit.",
+					"Special-order and custom items cannot be returned unless they arrive damaged.",
+					"Refunds are issued as credit to the customer account within 5 business days."
+				]
+			},
+			{
+				"id": "credit-terms",
+				"title": "Credit terms policy",
+				"rules": [
+					"Standard payment terms are net 15 days from the invoice date.",
+					"Orders above 2500 dollars need manager approval before shipment on credit.",
+					"Accounts more than 10 days past due are placed on credit hold.",
+					"New customers pay cash on delivery until they complete three prepaid orders."
+				]
+			}
+		]
+	}
+}
